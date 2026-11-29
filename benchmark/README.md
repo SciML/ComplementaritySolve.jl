@@ -1,4 +1,24 @@
-# ComplementaritySolve.jl Benchmarks
+# CPU LCP benchmarks
 
-These benchmarks are written using `Weave.jl`, so that we can eventually add them to
-`SciMLBenchmarks.jl`.
+From the repository root, install the benchmark dependencies and bind the package to
+this checkout. Run the benchmark directly to report results or run the regression tests.
+
+```sh
+julia --startup-file=no --project=benchmark -e 'using Pkg; Pkg.develop(path="."); Pkg.instantiate()'
+julia --startup-file=no --project=benchmark benchmark/benchmarks.jl
+julia --startup-file=no --project=benchmark benchmark/runtests.jl
+```
+
+The report shows minimum warm end-to-end solve time in nanoseconds, solver stopping
+controls, return codes, and the worst complementarity residual and analytical solution
+error across samples and solution columns. The benchmark copies the inputs and constructs
+the problem before each sample. Each timed call includes any setup internal to
+`solve`, and the accuracy checks run after the timer.
+
+A solve passes when its return code indicates success and the independently computed
+residual `‖min.(z, A*z + q)‖∞` is at most `1e-6`. The standalone report includes failed
+rows for diagnosis. The AirspeedVelocity suite admits only rows that pass an initial
+accuracy check and enforces the same threshold on every sample. This suite is CPU-only.
+
+The original two-variable workload runs in both problem modes. The IPM regression uses
+the same workload with the starting point from review.
