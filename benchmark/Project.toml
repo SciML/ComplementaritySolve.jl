@@ -1,0 +1,9 @@
+[deps]
+BenchmarkTools = "6e4b80f9-dd63-53aa-95a3-0cdb28fa8baf"
+CommonSolve = "38540f10-b2f7-11e9-35d8-d573e4eb0ff2"
+ComplementaritySolve = "b40a91a3-bdaf-4e1c-b965-8c278a33a8d3"
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+StableRNGs = "860ef19b-820b-49d6-a774-d7a799459cd3"
+
+[sources]
+ComplementaritySolve = {path = ".."}
