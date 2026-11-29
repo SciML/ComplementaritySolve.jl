@@ -1,24 +1,46 @@
+"""
+    InteriorPointMethod(linsolve = nothing; tolerance = 1.0f-5)
+
+Interior-point algorithm for linear complementarity problems.
+
+The method iterates on primal variables and complementarity slack variables. Linear
+systems are solved with LinearSolve.jl when `linsolve` is supplied, otherwise the
+default backslash solve is used.
+
+# Arguments
+
+- `linsolve`: Optional LinearSolve.jl algorithm for the Newton systems.
+
+# Keywords
+
+- `tolerance`: Termination tolerance for complementarity and feasibility residuals.
+
+# Fields
+
+- `linsolve`: Linear solver algorithm or `nothing`.
+- `η`: Stored tolerance.
+"""
 @concrete struct InteriorPointMethod <: AbstractComplementarityAlgorithm
     linsolve
     η
 end
 
-function InteriorPointMethod(linsolve=nothing; tolerance=1.0f-5)
+function InteriorPointMethod(linsolve = nothing; tolerance = 1.0f-5)
     return InteriorPointMethod(linsolve, tolerance)
 end
 
-@truncate_stacktrace InteriorPointMethod
 
-function __feasible_steplength(x, Δx, cache; dims=:)
+function __feasible_steplength(x, Δx, cache; dims = :)
     T = eltype(x)
     cache .= x ./ (Δx .+ eps(T))
-    η = minimum(zᵢ -> ifelse(zᵢ ≥ 0, T(Inf), -zᵢ), cache; dims)
+    T_max = typemax(T)
+    η = minimum(zᵢ -> ifelse(zᵢ ≥ 0, T_max, -zᵢ), cache; dims, init = T_max)
     return min(T(0.999) * η, T(1))
 end
 
 function __make_ipm_linsolve_operator(M, zₖ, wₖ, Δzw, ::Val{batched}) where {batched}
     L = size(zₖ, 1)
-    @views function matvec(v, u, p, t)
+    function matvec(v, u, _u, p, t)
         if batched
             v = reshape(v, 2L, :)
             u = reshape(u, 2L, :)
@@ -29,20 +51,36 @@ function __make_ipm_linsolve_operator(M, zₖ, wₖ, Δzw, ::Val{batched}) where
         selectdim(v, 1, (L + 1):(2L)) .= zₖ .* Δw .+ wₖ .* Δz
         return vec(v)
     end
-    return FunctionOperator(matvec, Δzw)
+    return FunctionOperator(matvec, Δzw, similar(Δzw); isinplace = true)
+end
+
+function __make_ipm_linsolve_operator(
+        M::GPUArraysCore.AbstractGPUArray,
+        zₖ::GPUArraysCore.AbstractGPUArray, wₖ::GPUArraysCore.AbstractGPUArray,
+        Δzw::GPUArraysCore.AbstractGPUArray, ::Val{batched}
+    ) where {batched}
+    L = size(zₖ, 1)
+    function matvec(v, u, _u, p, t)
+        if batched
+            v = reshape(v, 2L, :)
+            u = reshape(u, 2L, :)
+        end
+        Δz, Δw = selectdim(u, 1, 1:L), selectdim(u, 1, (L + 1):(2L))
+        selectdim(v, 1, 1:L) .= Δw
+        selectdim(v, 1, 1:L) .= matmul(M, copy(Δz)) .- selectdim(v, 1, 1:L)
+        selectdim(v, 1, (L + 1):(2L)) .= zₖ .* Δw .+ wₖ .* Δz
+        return vec(v)
+    end
+    return FunctionOperator(matvec, Δzw, similar(Δzw); isinplace = true)
 end
 
 ## For details see https://sites.math.washington.edu/~burke/crs/408f/notes/lcp/lcp.pdf
 for batched in (true, false)
-    @eval @views function __solve(prob::LinearComplementarityProblem{iip, $batched},
-        alg::InteriorPointMethod,
-        u0,
-        M,
-        q;
-        maxiters=1000,
-        abstol=nothing,
-        reltol=nothing,
-        kwargs...) where {iip}
+    @eval @views function __solve(
+            prob::LinearComplementarityProblem{iip, $batched},
+            alg::InteriorPointMethod, u0, M, q; maxiters = 1000, abstol = nothing, reltol = nothing,
+            kwargs...
+        ) where {iip}
         @assert abstol === nothing&&reltol === nothing "Use the tolerance keyword argument \
                                                         while Solver construction instead"
         T = eltype(u0)
@@ -69,13 +107,13 @@ for batched in (true, false)
 
         # Setup Linsolve
         Δzw = similar(z, 2L, N)
-        A_ = __make_ipm_linsolve_operator(M, z, w, Δzw, Val($batched))
+        A_ = __make_ipm_linsolve_operator(M, z, w, vec(Δzw), Val($batched))
         b_ = similar(z, 2L, N)
-        lincache = init(LinearProblem(A_, vec(b_); u0=vec(Δzw)), alg.linsolve; kwargs...)
+        lincache = init(LinearProblem(A_, vec(b_); u0 = vec(Δzw)), alg.linsolve; kwargs...)
 
         iter = 1
         while τ > η && ρ > η && iter ≤ maxiters
-            lincache.A = __make_ipm_linsolve_operator(M, z, w, Δzw, Val($batched))
+            lincache.A = __make_ipm_linsolve_operator(M, z, w, vec(Δzw), Val($batched))
             selectdim(b_, 1, 1:L) .= w .- w_cache
             selectdim(b_, 1, (L + 1):(2L)) .= σ * τ .- z .* w
             lincache.b = vec(b_)
@@ -95,9 +133,10 @@ for batched in (true, false)
             matmul!(w_cache, M, z, true, true)
             ρ = norm(w_cache, Inf)
 
-            σ = ifelse(τ ≤ η && ρ > η,
-                T(1),
-                min(T(0.5), (1 - η₁)^2, (1 - η₂)^2, abs(ρ - τ) / (ρ + 10 * τ)))
+            σ = ifelse(
+                τ ≤ η && ρ > η, T(1),
+                min(T(0.5), (1 - η₁)^2, (1 - η₂)^2, abs(ρ - τ) / (ρ + 10 * τ))
+            )
 
             iter += 1
         end

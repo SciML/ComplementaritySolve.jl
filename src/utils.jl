@@ -35,18 +35,18 @@ __notangent(::ZeroTangent) = true
 __notangent(::NoTangent) = true
 __notangent(::Any) = false
 
-__unfillarray(x::AbstractFill) = collect(x)
+__unfillarray(x::AbstractArray) = ismutable(x) ? x : collect(x)
 __unfillarray(x) = x
 
 function batched_matvec(A::AA3, x::AM)
     y = similar(x, promote_type(eltype(x), eltype(A)), size(A, 1), size(x, 2))
     return batched_matvec!(y, A, x, true, false)
 end
-@views function batched_matvec!(y::AM, A::AA3, x::AM, α, β)
+function batched_matvec!(y::AM, A::AA3, x::AM, α, β)
     y_ = reshape(y, size(y, 1), 1, size(y, 2))
     x_ = reshape(x, size(x, 1), 1, size(x, 2))
     batched_mul!(y_, A, x_, α, β)
-    return dropdims(y_; dims=2)
+    return dropdims(y_; dims = 2)
 end
 
 ## Matmul with proper dispatches
@@ -74,13 +74,14 @@ __diagonal(x::AV) = Diagonal(x)
 
 function __make_block_diagonal_operator(x::AA3)
     L, M, N = size(x)  # L == M
-    @views function matvec(v::AV, u::AV, p, t)
-        @batch per=core for i in 1:N
+    @views function matvec(v::AV, u::AV, _u, p, t)
+        @batch per = core for i in 1:N
             mul!(v[((i - 1) * L + 1):(i * L)], x[:, :, i], u[((i - 1) * L + 1):(i * L)])
         end
         return v
     end
-    return FunctionOperator(matvec, similar(x, N * L))
+    proto = similar(x, N * L)
+    return FunctionOperator(matvec, proto, similar(proto); isinplace = true)
 end
 
 function __check_correct_batching(args...)
@@ -98,7 +99,7 @@ end
 I➕x⁻¹(x::AbstractMatrix) = pinv(I + x)
 @views function I➕x⁻¹(x::AbstractArray{T, 3}) where {T}
     y = similar(x)
-    for i in 1:size(x, 3)
+    for i in axes(x, 3)
         y[:, :, i] .= pinv(I + x[:, :, i])
     end
     return y
@@ -107,7 +108,7 @@ end
 I➖x(x::AbstractMatrix) = I - x
 @views function I➖x(x::AbstractArray{T, 3}) where {T}
     y = similar(x)
-    for i in 1:size(x, 3)
+    for i in axes(x, 3)
         y[:, :, i] .= I - x[:, :, i]
     end
     return y

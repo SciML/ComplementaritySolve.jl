@@ -1,0 +1,52 @@
+name: "GPU Tests"
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths-ignore:
+      - 'docs/**'
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - 'docs/**'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_name != github.event.repository.default_branch || github.ref != 'refs/tags/v*' }}
+
+jobs:
+  cuda-tests:
+    name: "CUDA ${{ matrix.testing_group }}"
+    runs-on: [self-hosted, Linux, X64, gpu]
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        testing_group:
+          - "Core"
+          - "Applications"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: "1"
+      - uses: julia-actions/julia-buildpkg@v1
+      - uses: julia-actions/julia-runtest@v1
+        env:
+          BACKEND_GROUP: "CUDA"
+          TESTING_GROUP: ${{ matrix.testing_group }}
+      - uses: julia-actions/julia-processcoverage@v1
+      - uses: codecov/codecov-action@v7
+        with:
+          files: lcov.info
+          token: ${{ secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: false
+          # The two matrix jobs (Core/Applications) share one self-hosted host
+          # and a single ~/.gitconfig. codecov-action's `git config --global
+          # --add safe.directory` setup then races on git's config lock,
+          # failing one job with "could not lock config file ...: File exists"
+          # even though tests pass. The workspace is already owned by the
+          # runner user, so this safe.directory write is unnecessary here.
+          disable_safe_directory: true

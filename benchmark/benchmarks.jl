@@ -1,19 +1,49 @@
-using Weave, SciMLBenchmarks
+using ComplementaritySolve, BenchmarkTools
+using CommonSolve: solve
+using StableRNGs, LinearAlgebra
 
-SciMLBenchmarks.repo_directory = joinpath(@__DIR__, "generated")
+const SUITE = BenchmarkGroup()
+const rng = StableRNG(123)
 
-function findall_jmd_files(dir=@__DIR__)
-    paths = String[]
-    for p in readdir(dir)
-        if isdir(joinpath(dir, p))
-            append!(paths, findall_jmd_files(joinpath(dir, p)))
-        elseif endswith(p, ".jmd")
-            push!(paths, joinpath(dir, p))
-        end
-    end
-    return paths
-end
+# Basic LCP: w = A*z + q, w ⟂ z
+A_small = [2.0 1.0; 1.0 2.0]
+q_small = [-5.0, -6.0]
+prob_small = LinearComplementarityProblem(A_small, q_small, zeros(2))
 
-files = findall_jmd_files()
+# Larger random LCP (M-matrix for guaranteed solvability)
+n = 200
+R = rand(rng, n, n)
+A_big = R' * R + n * I
+q_big = -rand(rng, n)
+prob_big = LinearComplementarityProblem(A_big, q_big, zeros(n))
 
-foreach(f -> SciMLBenchmarks.weave_file(splitdir(f)..., (:script, :github)), files)
+# Batched LCP
+prob_batched = LinearComplementarityProblem(A_small, q_small, rand(rng, 2, 8))
+
+# =============================================================================
+# LCP solves
+# =============================================================================
+
+SUITE["lcp"] = BenchmarkGroup()
+
+SUITE["lcp"]["bokhoven_small"] = @benchmarkable solve(
+    $prob_small, BokhovenIterativeAlgorithm()
+)
+SUITE["lcp"]["pgs_small"] = @benchmarkable solve($prob_small, PGS())
+SUITE["lcp"]["rpsor_small"] = @benchmarkable solve(
+    $prob_small, RPSOR(; ω = 1.0, ρ = 0.1)
+)
+SUITE["lcp"]["interior_point_small"] = @benchmarkable solve(
+    $prob_small, InteriorPointMethod()
+)
+SUITE["lcp"]["pgs_200"] = @benchmarkable solve($prob_big, PGS())
+SUITE["lcp"]["batched_pgs"] = @benchmarkable solve($prob_batched, PGS())
+
+# =============================================================================
+# Problem construction
+# =============================================================================
+
+SUITE["construct"] = BenchmarkGroup()
+SUITE["construct"]["lcp"] = @benchmarkable LinearComplementarityProblem(
+    $A_small, $q_small, $(zeros(2))
+)

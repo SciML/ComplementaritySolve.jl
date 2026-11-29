@@ -5,22 +5,35 @@ module ComplementaritySolve
 # Before release we will clean things up
 
 ## Core / QOL Dependencies
-using ArrayInterfaceCore, ChainRulesCore, CommonSolve, ConcreteStructs, SciMLBase
+using ChainRulesCore: ChainRulesCore, NoTangent, ZeroTangent
+using GPUArraysCore: GPUArraysCore
+using SciMLBase: SciMLBase, LinearProblem, NonlinearFunction,
+    NonlinearProblem, ODEFunction, ODEProblem, ReturnCode,
+    SteadyStateProblem, isinplace
+using SciMLPublic: @public
+using CommonSolve: CommonSolve
+using ConcreteStructs: ConcreteStructs, @concrete
+using DifferentiationInterface: DifferentiationInterface, AutoForwardDiff, AutoZygote,
+    jacobian
 ## Stdlibs
-using LinearAlgebra, Markdown, SparseArrays
+using LinearAlgebra: LinearAlgebra, Diagonal, I, diagind, mul!, norm, pinv
+using SparseArrays: SparseArrays
 ## SciML Dependencies
-using LinearSolve, SciMLOperators, SimpleNonlinearSolve, NonlinearSolve
+using LinearSolve: LinearSolve
+using SciMLOperators: FunctionOperator
+using SimpleNonlinearSolve: SimpleNonlinearSolve, SimpleNewtonRaphson
+using NonlinearSolve: NonlinearSolve
 ## AD Packages (for sensitivities & PATHSolver; move to extensions)
-using ForwardDiff, Zygote
+using ForwardDiff: ForwardDiff
+using Zygote: Zygote
 ## External Solvers (for PATHSolver; move to extensions)
-using PATHSolver
+using PATHSolver: PATHSolver
 ## Fast Batching Support
-using NNlib, Polyester
+using NNlib: NNlib, batched_mul, batched_mul!, batched_transpose, ⊠
+using Polyester: Polyester, @batch
 
 import CommonSolve: init, solve, solve!
 import ChainRulesCore as CRC
-import FillArrays: AbstractFill
-import TruncatedStacktraces: @truncate_stacktrace
 
 const ∂0 = ZeroTangent()
 const ∂∅ = NoTangent()
@@ -30,32 +43,59 @@ const AV = AbstractVector
 const AM = AbstractMatrix
 const AA3 = AbstractArray{T, 3} where {T}
 
-### ----- Type Piracy Starts ----- ###
-ArrayInterfaceCore.can_setindex(::Type{<:AbstractFill}) = false
-ArrayInterfaceCore.can_setindex(::Zygote.OneElement) = false
+const DEFAULT_NLSOLVER = SimpleNewtonRaphson()
 
-import LinearSolve: DefaultLinearSolver, DefaultAlgorithmChoice
+"""
+    AbstractComplementarityAlgorithm
 
-function LinearSolve.defaultalg(A::SciMLBase.AbstractSciMLOperator,
-    b::LinearSolve.GPUArraysCore.AbstractGPUArray,
-    assump::LinearSolve.OperatorAssumptions)
-    if has_ldiv!(A)
-        return DefaultLinearSolver(DefaultAlgorithmChoice.DirectLdiv!)
-    elseif !assump.issq
-        m, n = size(A)
-        if m < n
-            DefaultLinearSolver(DefaultAlgorithmChoice.KrylovJL_CRAIGMR)
-        else
-            DefaultLinearSolver(DefaultAlgorithmChoice.KrylovJL_LSMR)
-        end
-    else
-        DefaultLinearSolver(DefaultAlgorithmChoice.KrylovJL_GMRES)
-    end
-end
-### ------ Type Piracy Ends ------ ###
+Developer interface for complementarity problem algorithms.
 
+Algorithm types should subtype `AbstractComplementarityAlgorithm` when they are
+intended to be passed as the second argument to `solve(prob, alg; kwargs...)` for
+`AbstractComplementarityProblem`s.
+
+# Interface
+
+- Implement `ComplementaritySolve.__solve(prob, alg, args...; kwargs...)` for each
+    supported problem family.
+- Return an `AbstractComplementaritySolution` subtype whose `prob` and `alg` fields
+    reference the original problem and algorithm.
+- Accept solver keywords through `kwargs...` when the wrapped numerical method
+    supports them.
+
+This is a developer extension point. User code should prefer the concrete algorithm
+constructors exported by ComplementaritySolve.
+"""
 abstract type AbstractComplementarityAlgorithm end
+
+"""
+    AbstractComplementaritySystemAlgorithm
+
+Developer interface for algorithms that solve complementarity systems.
+
+# Interface
+
+- Implement `ComplementaritySolve.__solve(prob, alg; kwargs...)`.
+- Return the solution object produced by the wrapped ODE or steady-state solve.
+- Forward relevant solver keywords to the continuous dynamics solve and the embedded
+    complementarity solve.
+"""
 abstract type AbstractComplementaritySystemAlgorithm end
+
+"""
+    AbstractComplementaritySensitivityAlgorithm
+
+Developer interface for adjoint rules for complementarity solves.
+
+# Interface
+
+- Implement `__solve_adjoint(prob, sensealg, sol, ∂sol, args...; kwargs...)`.
+- Return parameter/data tangents compatible with the corresponding `solve` call.
+- Use only the public problem fields documented by the concrete problem type.
+
+This interface is used by the ChainRulesCore rule for differentiating through
+`solve(prob, alg; sensealg)`.
+"""
 abstract type AbstractComplementaritySensitivityAlgorithm end
 
 include("utils.jl")
@@ -79,10 +119,8 @@ include("solutions.jl")
 include("sensitivity/lcp.jl")
 include("sensitivity/mcp.jl")
 
-export LinearComplementarityProblem,
-    MixedLinearComplementarityProblem,
-    NonlinearComplementarityProblem,
-    MixedComplementarityProblem
+export LinearComplementarityProblem, MixedLinearComplementarityProblem,
+    NonlinearComplementarityProblem, MixedComplementarityProblem
 export LinearComplementaritySystem
 export LCP, MLCP, NCP, MCP, LCS  # Short aliases
 export BokhovenIterativeAlgorithm,
@@ -91,6 +129,14 @@ export PATHSolverAlgorithm
 export NaiveLCSAlgorithm
 export LinearComplementarityAdjoint, MixedComplementarityAdjoint
 export LinearComplementaritySolution, MixedComplementaritySolution
-export solve
+
+@public AbstractComplementarityAlgorithm, AbstractComplementaritySystemAlgorithm
+@public AbstractComplementaritySensitivityAlgorithm
+@public AbstractComplementarityProblem, AbstractLinearComplementarityProblem
+@public AbstractNonlinearComplementarityProblem, AbstractComplementaritySystem
+@public AbstractComplementaritySolution, AbstractLinearComplementaritySolution
+@public isbatched, __solve, __solve_adjoint
+
+include("precompilation.jl")
 
 end
