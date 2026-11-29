@@ -17,11 +17,14 @@ the problem before each sample. Each timed call includes any setup internal to
 
 A solve passes when its return code indicates success and the independently computed
 residual `‖min.(z, A*z + q)‖∞` is at most `1e-6`. The standalone report includes failed
-rows for diagnosis. The AirspeedVelocity suite admits only rows that pass an initial
-accuracy check and enforces the same threshold on every sample. This suite is CPU-only.
+rows for diagnosis. AirspeedVelocity suite setup fails when a required row misses the
+initial accuracy check. The known RPSOR failure is optional and produces a warning.
+Every timed suite row must meet the same threshold on every sample. This suite is CPU-only.
 
-The original two-variable workload runs in both problem modes. The IPM regression uses
-the same workload with the starting point from review.
+The original two-variable workload runs in both problem modes. The standalone IPM
+review diagnostic reports the outcome from the review starting point. A deterministic
+test solver exercises the accuracy gate with a known bad solution and a successful
+return code.
 
 The `_v2` keys identify solve rows with changed inputs, stopping controls, or sampling
 rules. Compare timings across revisions using the same benchmark definition and matching

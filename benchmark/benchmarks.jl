@@ -40,7 +40,7 @@ function record_accuracy!(summary, case, sol, require_accuracy)
     if require_accuracy && !accuracy.accepted
         error("$(case.name) failed the CPU accuracy check (limit $RESIDUAL_TOL): $accuracy")
     end
-    return nothing
+    return accuracy
 end
 
 function lcp_benchmark(case, summary; require_accuracy = false)
@@ -55,6 +55,14 @@ end
 
 function original_lcp_fixture()
     return (; A = [2.0 1.0; 1.0 2.0], q = [-5.0, 6.0], reference = [2.5, 0.0], inplace = true)
+end
+
+function ipm_review_case()
+    return (;
+        original_lcp_fixture()..., name = "ipm_review_diagnostic", start = [0.4, 0.4],
+        alg = InteriorPointMethod(; tolerance = SOLVER_TOL), solve_options = (;),
+        stopping = (; tolerance = SOLVER_TOL),
+    )
 end
 
 function lcp_cases()
@@ -86,7 +94,7 @@ function lcp_cases()
         (; small..., pgs..., name = "pgs_small_v2"),
         (;
             small..., name = "rpsor_small_v2", alg = RPSOR(; ω = 1.0, ρ = 0.1, tol = SOLVER_TOL),
-            solve_options = (;), stopping = (; tol = SOLVER_TOL),
+            solve_options = (;), stopping = (; tol = SOLVER_TOL), allow_accuracy_failure = true,
         ),
         (;
             small..., name = "interior_point_small_v2", alg = InteriorPointMethod(; tolerance = SOLVER_TOL),
@@ -120,9 +128,11 @@ function benchmark_suite(cases)
     suite["lcp"] = BenchmarkGroup()
     for case in cases
         sol = solve(fresh_problem(case), case.alg; case.solve_options...)
-        accuracy = lcp_accuracy(case, sol)
+        summary = AccuracySummary()
+        required = !get(case, :allow_accuracy_failure, false)
+        accuracy = record_accuracy!(summary, case, sol, required)
         if accuracy.accepted
-            suite["lcp"][case.name] = lcp_benchmark(case, AccuracySummary(); require_accuracy = true)
+            suite["lcp"][case.name] = lcp_benchmark(case, summary; require_accuracy = true)
         else
             @warn "CPU solve failed the accuracy check and is unranked" name = case.name stopping = case.stopping residual_tolerance = RESIDUAL_TOL accuracy
         end
@@ -138,6 +148,7 @@ end
 
 if abspath(PROGRAM_FILE) == @__FILE__
     foreach(report_lcp, lcp_cases())
+    report_lcp(ipm_review_case(); samples = 2)
 else
     const SUITE = benchmark_suite(lcp_cases())
 end

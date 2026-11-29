@@ -14,15 +14,17 @@ function ComplementaritySolve.__solve(prob::LCP, alg::RecordingSolver, u0, M, q)
     return LinearComplementaritySolution([2.5, 0.0], nothing, prob, alg, ReturnCode.Success)
 end
 
+struct BadSuccessSolver <: ComplementaritySolve.AbstractComplementarityAlgorithm end
+
+function ComplementaritySolve.__solve(prob::LCP, alg::BadSuccessSolver, u0, M, q)
+    return LinearComplementaritySolution([0.4, 0.4], nothing, prob, alg, ReturnCode.Success)
+end
+
 @testset "CPU benchmark" begin
     @test realpath(Base.active_project()) == realpath(joinpath(@__DIR__, "Project.toml"))
     @test realpath(pkgdir(ComplementaritySolve)) == realpath(joinpath(@__DIR__, ".."))
 
-    fixture = (;
-        original_lcp_fixture()..., name = "review_fixture", start = [0.4, 0.4], solve_options = (;),
-        alg = InteriorPointMethod(; tolerance = SOLVER_TOL),
-        stopping = (; tolerance = SOLVER_TOL),
-    )
+    fixture = ipm_review_case()
 
     @testset "Identical inputs for warm-up and samples" begin
         alg = RecordingSolver([])
@@ -37,19 +39,27 @@ end
         @test summary.residual == 0.0
     end
 
-    @testset "IPM success with a large independent residual" begin
+    @testset "Success with a large independent residual is rejected" begin
+        case = (; fixture..., name = "bad_success", alg = BadSuccessSolver(), stopping = (;))
         summary = AccuracySummary()
-        trial = run(lcp_benchmark(fixture, summary); samples = 2)
+        trial = run(lcp_benchmark(case, summary); samples = 2)
         @test length(trial) == 2
         @test summary.retcodes == Set([ReturnCode.Success])
         @test summary.residual ≈ 3.8
         @test summary.solution_error ≈ 2.1
         @test !summary.accepted
-        suite = @test_logs (:warn, r"unranked") benchmark_suite((fixture,))
+        @test_throws ErrorException benchmark_suite((case,))
+        optional = (; case..., allow_accuracy_failure = true)
+        suite = @test_logs (:warn, r"unranked") benchmark_suite((optional,))
         @test isempty(suite["lcp"])
         @test_throws ErrorException run(
-            lcp_benchmark(fixture, AccuracySummary(); require_accuracy = true); samples = 1
+            lcp_benchmark(case, AccuracySummary(); require_accuracy = true); samples = 1
         )
+    end
+
+    @testset "Real IPM diagnostic" begin
+        summary = report_lcp(fixture; samples = 2)
+        @test !isempty(summary.retcodes)
     end
 
     @testset "Worst residual across solution columns" begin
