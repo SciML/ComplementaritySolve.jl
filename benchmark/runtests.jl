@@ -61,9 +61,10 @@ end
 
     @testset "AirspeedVelocity CPU entry point" begin
         suite = SUITE["lcp"]
-        @test haskey(suite, "pgs_small")
-        @test length(run(suite["pgs_small"]; samples = 2)) == 2
-        for name in ("pgs_original_in_place", "pgs_original_out_of_place")
+        for name in (
+                "pgs_small_v2", "pgs_200_v2", "pgs_columns_v2",
+                "pgs_original_in_place", "pgs_original_out_of_place",
+            )
             @test haskey(suite, name)
             @test length(run(suite[name]; samples = 2)) == 2
         end

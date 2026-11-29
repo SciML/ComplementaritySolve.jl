@@ -22,3 +22,7 @@ accuracy check and enforces the same threshold on every sample. This suite is CP
 
 The original two-variable workload runs in both problem modes. The IPM regression uses
 the same workload with the starting point from review.
+
+The `_v2` keys identify solve rows with changed inputs, stopping controls, or sampling
+rules. Compare timings across revisions using the same benchmark definition and matching
+keys.

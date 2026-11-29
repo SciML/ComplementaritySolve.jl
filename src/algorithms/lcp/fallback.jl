@@ -1,4 +1,4 @@
-function __solve(
+@views function __solve(
         prob::LinearComplementarityProblem{iip, true},
         solver::AbstractComplementarityAlgorithm, u0, M, q; verbose::Bool = true,
         kwargs...

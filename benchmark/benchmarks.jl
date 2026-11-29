@@ -80,21 +80,21 @@ function lcp_cases()
 
     return (
         (;
-            small..., name = "bokhoven_small", alg = BokhovenIterativeAlgorithm(),
+            small..., name = "bokhoven_small_v2", alg = BokhovenIterativeAlgorithm(),
             solve_options = nonlinear_tolerances, stopping = nonlinear_tolerances,
         ),
-        (; small..., pgs..., name = "pgs_small"),
+        (; small..., pgs..., name = "pgs_small_v2"),
         (;
-            small..., name = "rpsor_small", alg = RPSOR(; ω = 1.0, ρ = 0.1, tol = SOLVER_TOL),
+            small..., name = "rpsor_small_v2", alg = RPSOR(; ω = 1.0, ρ = 0.1, tol = SOLVER_TOL),
             solve_options = (;), stopping = (; tol = SOLVER_TOL),
         ),
         (;
-            small..., name = "interior_point_small", alg = InteriorPointMethod(; tolerance = SOLVER_TOL),
+            small..., name = "interior_point_small_v2", alg = InteriorPointMethod(; tolerance = SOLVER_TOL),
             solve_options = (;), stopping = (; tolerance = SOLVER_TOL),
         ),
-        (; big..., pgs..., name = "pgs_200"),
+        (; big..., pgs..., name = "pgs_200_v2"),
         (;
-            columns..., pgs..., name = "batched_pgs", solve_options = (; verbose = false),
+            columns..., pgs..., name = "pgs_columns_v2", solve_options = (; verbose = false),
         ),
         (; original..., pgs..., name = "pgs_original_in_place"),
         (; original..., pgs..., name = "pgs_original_out_of_place", inplace = false),
