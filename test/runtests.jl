@@ -25,6 +25,9 @@ end
             @safetestset "Linear Complementarity Problems" begin
                 include("core/cpu/lcp.jl")
             end
+            @safetestset "Per-column fallback" begin
+                include("core/cpu/lcp_fallback.jl")
+            end
             @safetestset "Mixed Complementarity Problems" begin
                 include("core/cpu/mcp.jl")
             end
