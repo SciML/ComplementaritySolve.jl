@@ -24,9 +24,9 @@ using PrecompileTools: @setup_workload, @compile_workload
         # BokhovenIterativeAlgorithm for positive definite problems
         sol_bokh = solve(prob, BokhovenIterativeAlgorithm())
 
-        # InteriorPointMethod — skip precompilation as it uses FunctionOperator
-        # which has API changes across SciMLOperators versions
-        # sol_ipm = solve(prob, InteriorPointMethod())
+        # InteriorPointMethod with the default linear solver: its first call otherwise
+        # compiles the FunctionOperator and LinearSolve path (several seconds)
+        sol_ipm = solve(prob, InteriorPointMethod())
 
         # NonlinearReformulation with default solver (common path)
         # This exercises the NonlinearSolve integration
